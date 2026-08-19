@@ -5,6 +5,7 @@ import { useProfileStore } from "@/lib/store";
 import { generateReadme } from "@/lib/generateReadme";
 import { readmeToHtml } from "@/lib/renderPreview";
 import { ProfileSchema } from "@/lib/schema";
+import { useDebouncedValue } from "@/lib/useDebouncedValue";
 
 function randomHash(): string {
   return Array.from({ length: 7 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join(
@@ -14,10 +15,15 @@ function randomHash(): string {
 
 export function MarkdownPreview() {
   const profile = useProfileStore((s) => s.profile);
-  const parsed = ProfileSchema.safeParse(profile);
+  // Debounce what actually drives the preview — typing itself stays
+  // instant (it updates the store directly), but the markdown/HTML
+  // rebuild (and the <img> reloads that come with it) only happens once
+  // the person pauses, instead of on every keystroke.
+  const debouncedProfile = useDebouncedValue(profile, 400);
+  const parsed = ProfileSchema.safeParse(debouncedProfile);
   const markdown = useMemo(
-    () => generateReadme(parsed.success ? parsed.data : profile),
-    [profile, parsed.success]
+    () => generateReadme(parsed.success ? parsed.data : debouncedProfile),
+    [debouncedProfile, parsed.success]
   );
   const html = useMemo(() => readmeToHtml(markdown), [markdown]);
   const lines = markdown.split("\n");
@@ -93,6 +99,9 @@ export function MarkdownPreview() {
           </svg>
           README.md
           <span className="text-subtle">· {(markdown.length / 1024).toFixed(1)} KB</span>
+          {profile !== debouncedProfile && (
+            <span className="text-accent">· updating…</span>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <button
